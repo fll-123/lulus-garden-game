@@ -5,7 +5,8 @@ import {
   BEDS_X, BEDS_Y, COMBO_BONUS, COMBO_WINDOW, CROP_ORDER, CROPS, DAY_LENGTH,
   DAYS_PER_SEASON, LULU_SPEED, MAX_STAGE, MOISTURE_DECAY, MOISTURE_GROW_MIN,
   PLOT_COLS, PLOT_GAP_X, PLOT_GAP_Y, PLOT_HEIGHT, PLOT_ROWS, PLOT_WIDTH,
-  SEED_DAILY, SEED_MAX, SEED_START, VIEW_HEIGHT, VIEW_WIDTH, WEED_CLEAR_POINTS,
+  RAIN_DAY_MAX, RAIN_DAY_MIN, SEED_DAILY, SEED_MAX, SEED_START, VIEW_HEIGHT,
+  VIEW_WIDTH, WEED_CLEAR_POINTS,
 } from './config.js';
 
 export const EVENT_NONE = 0;
@@ -48,7 +49,7 @@ export function createWorld(random) {
     score: 0,
     best: 0,
     seeds: { ...SEED_START },
-    harvest: { carrot: 0, tomato: 0, pumpkin: 0 },
+    harvest: { carrot: 0, tomato: 0, sunflower: 0, pumpkin: 0 },
     plots: [],
     lulu: { x: VIEW_WIDTH / 2, y: VIEW_HEIGHT - 90, facing: 1 },
     combo: 0,
@@ -56,6 +57,8 @@ export function createWorld(random) {
     over: false,
     popups: [],
     droplets: [],
+    bursts: [],
+    rainDay: random.int(RAIN_DAY_MIN, RAIN_DAY_MAX),
     lastHarvestAt: -999,
     time: 0,
   };
@@ -130,6 +133,15 @@ export function createWorld(random) {
     if (type === 'pumpkin') state.seeds.pumpkin = Math.min(SEED_MAX, state.seeds.pumpkin + 1);
     const c = plotCentre(index);
     popup(c.x, c.y - 30, `+${points}`, '#f08c0a');
+    // A little burst of petals and stars over the harvested plot.
+    for (let i = 0; i < 10; i += 1) {
+      const a = random.range(0, Math.PI * 2);
+      const sp = random.range(40, 110);
+      state.bursts.push({
+        x: c.x, y: c.y - 10, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60,
+        life: 0.9, colour: i % 2 ? '#ffd54f' : CROPS[type].colour,
+      });
+    }
     plot.crop = null;
     plot.moisture = 0.4;
     return true;
@@ -147,7 +159,14 @@ export function createWorld(random) {
   }
 
   function startDay() {
-    for (const plot of state.plots) plot.moisture = Math.max(plot.moisture, 0.3);
+    const rainy = state.day === state.rainDay;
+    for (const plot of state.plots) {
+      // Rain tops every bed up; on a dry morning the soil keeps a little damp.
+      plot.moisture = rainy ? 1 : Math.max(plot.moisture, 0.3);
+    }
+    if (rainy) {
+      popup(VIEW_WIDTH / 2, 210, '☔ Rainy day — the rain waters everything!', '#4aa3df');
+    }
     for (const type of CROP_ORDER) {
       state.seeds[type] = Math.min(SEED_MAX, state.seeds[type] + SEED_DAILY[type]);
     }
@@ -186,16 +205,19 @@ export function createWorld(random) {
     lulu.y = Math.max(110, Math.min(VIEW_HEIGHT - 70, ny));
     if (move.x !== 0) lulu.facing = move.x > 0 ? 1 : -1;
 
+    let events = EVENT_NONE;
     if (action) {
       const done = actOn(action.index, action.seed);
       if (done) {
         state.lastAction = done;
-        return EVENT_SOUND;
+        events |= EVENT_SOUND;
       }
     }
 
+    const rainy = state.day === state.rainDay;
     for (const plot of state.plots) {
-      plot.moisture = Math.max(0, plot.moisture - MOISTURE_DECAY * dt);
+      // Rain keeps the soil wet all day, so nothing dries out.
+      if (!rainy) plot.moisture = Math.max(0, plot.moisture - MOISTURE_DECAY * dt);
       if (plot.crop && !plot.weed && plot.moisture > MOISTURE_GROW_MIN) {
         const crop = plot.crop;
         crop.progress += dt / CROPS[crop.type].growSeconds;
@@ -208,14 +230,21 @@ export function createWorld(random) {
       drop.life -= dt;
     }
     state.droplets = state.droplets.filter((d) => d.life > 0);
+    for (const b of state.bursts) {
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.vy += 160 * dt;
+      b.life -= dt;
+    }
+    state.bursts = state.bursts.filter((b) => b.life > 0);
     for (const p of state.popups) {
       p.y -= 30 * dt;
       p.life -= dt;
     }
     state.popups = state.popups.filter((p) => p.life > 0);
 
-    if (state.dayTime >= DAY_LENGTH) return endDay();
-    return EVENT_NONE;
+    if (state.dayTime >= DAY_LENGTH) events |= endDay();
+    return events;
   }
 
   function reset() {

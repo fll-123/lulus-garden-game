@@ -8,23 +8,40 @@ import { EVENT_OVER } from './world.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 const START_SECONDS = 4;
-const PLAY_SECONDS = 30;
+const PLAY_SECONDS = 52;
 const END_LIMIT_SECONDS = 60 * 12;
 
+// Value of acting on a plot, minus a walking penalty so Lulu works the beds
+// nearest her instead of marching back and forth across the garden.
 function plotScore(world, index, day) {
   const plot = world.state.plots[index];
-  if (plot.weed) return 100;
-  if (plot.crop && plot.crop.stage >= MAX_STAGE) return 90;
-  // Fill the beds first: an empty bed beats watering while the garden is sparse.
-  const planted = world.state.plots.filter((p) => p.crop).length;
-  if (!plot.crop) {
-    if (planted < 9) return 85;
-    if (day >= 4) return 50;
-    if (day >= 2) return 45;
-    return 40;
-  }
-  if (plot.crop && plot.moisture < 0.5) return 70;
-  return 0;
+  const centre = world.plotCentre(index);
+  const dist = Math.hypot(centre.x - world.state.lulu.x, centre.y - world.state.lulu.y);
+  let value = 0;
+  if (plot.weed) value = 100;
+  else if (plot.crop && plot.crop.stage >= MAX_STAGE) value = 90;
+  else if (!plot.crop) {
+    // Fill the beds first: an empty bed beats watering while the garden is sparse.
+    const planted = world.state.plots.filter((p) => p.crop).length;
+    if (planted < 9) value = 85;
+    else if (day >= 4) value = 50;
+    else if (day >= 2) value = 45;
+    else value = 40;
+  } else if (plot.crop && plot.moisture < 0.5) value = 70;
+  return value - dist * 0.15;
+}
+
+// Pick a seed that keeps the garden mixed: pumpkins go in early (they are
+// slow), sunflowers from day 2, tomatoes once the beds fill, carrots to plug
+// gaps. actOn falls back to the first seed in stock when the pick runs out.
+function pickSeed(world, target) {
+  const state = world.state;
+  const planted = (type) => state.plots.filter((p) => p.crop && p.crop.type === type).length;
+  if (state.day <= 2 && state.seeds.pumpkin > 0 && planted('pumpkin') < 2) return 'pumpkin';
+  if (state.day >= 2 && state.seeds.sunflower > 0 && planted('sunflower') < 3) return 'sunflower';
+  if (state.day >= 2 && state.seeds.tomato > 0 && planted('tomato') < 3) return 'tomato';
+  if (state.day >= 4 && state.seeds.pumpkin > 0) return 'pumpkin';
+  return 'carrot';
 }
 
 // Drive Lulu toward a plot and act when close; returns the move + action.
@@ -46,8 +63,7 @@ function autopilot(world) {
     move.y = dy / dist;
     return { move, action: null };
   }
-  const seed = state.day >= 4 ? 'pumpkin' : state.day >= 2 ? 'tomato' : 'carrot';
-  return { move, action: { index: target, seed } };
+  return { move, action: { index: target, seed: pickSeed(world, target) } };
 }
 
 function runFor(world, seconds) {
@@ -60,6 +76,30 @@ function runFor(world, seconds) {
   return false;
 }
 
+// Stand Lulu in front of a good-looking crop for the frame, watering can
+// toward it: she ends up fully visible instead of half-hidden behind a bed.
+function poseLulu(world) {
+  const state = world.state;
+  const ready = state.plots
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => p.crop && p.crop.stage >= MAX_STAGE);
+  const grown = state.plots
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => p.crop && p.crop.stage >= 2);
+  const pick = ready.length ? ready : grown;
+  if (!pick.length) return;
+  // The most central crop of the best group.
+  pick.sort((a, b) => {
+    const ca = world.plotCentre(a.i);
+    const cb = world.plotCentre(b.i);
+    return Math.abs(ca.x - 640) + Math.abs(ca.y - 330) - (Math.abs(cb.x - 640) + Math.abs(cb.y - 330));
+  });
+  const c = world.plotCentre(pick[0].i);
+  state.lulu.x = Math.max(90, Math.min(1190, c.x - 30));
+  state.lulu.y = c.y + 78;
+  state.lulu.facing = 1;
+}
+
 /**
  * Set `world` to the named scene (start, play or over; any other name is start)
  * and return the screen to draw and the best score to show.
@@ -68,6 +108,10 @@ export function stageShot(name, world) {
   world.reset();
   if (name !== 'play' && name !== 'over') {
     runFor(world, START_SECONDS);
+    // Lulu peeks out at the lower left, clear of the title panel.
+    world.state.lulu.x = 210;
+    world.state.lulu.y = 690;
+    world.state.lulu.facing = 1;
     return { screen: SCREEN_TITLE, best: 0 };
   }
   if (name === 'over') {
@@ -75,5 +119,6 @@ export function stageShot(name, world) {
     return { screen: SCREEN_OVER, best: world.state.score };
   }
   runFor(world, PLAY_SECONDS);
+  poseLulu(world);
   return { screen: SCREEN_PLAY, best: world.state.score };
 }

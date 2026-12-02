@@ -48,7 +48,8 @@ export function createInput(canvas) {
     }
     if (keys.has('1')) state.seed = 'carrot';
     if (keys.has('2')) state.seed = 'tomato';
-    if (keys.has('3')) state.seed = 'pumpkin';
+    if (keys.has('3')) state.seed = 'sunflower';
+    if (keys.has('4')) state.seed = 'pumpkin';
   }
 
   return {

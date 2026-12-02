@@ -40,8 +40,8 @@ function updateStatus() {
   const s = world.state;
   const ready = s.plots.filter((p) => p.crop && p.crop.stage >= 3).length;
   status.textContent = `Lulu's Little Garden. Day ${s.day} of 7, score ${s.score}, `
-    + `${ready} crops ready, seeds carrot ${s.seeds.carrot} tomato ${s.seeds.tomato} pumpkin ${s.seeds.pumpkin}. `
-    + (screen === SCREEN_OVER ? `Season over. Final score ${s.score}.` : 'Arrows or WASD move, Space acts on a plot, 1 2 3 pick a seed.');
+    + `${ready} crops ready, seeds carrot ${s.seeds.carrot} tomato ${s.seeds.tomato} sunflower ${s.seeds.sunflower} pumpkin ${s.seeds.pumpkin}. `
+    + (screen === SCREEN_OVER ? `Season over. Final score ${s.score}.` : 'Arrows or WASD move, Space acts on a plot, 1 2 3 4 pick a seed.');
 }
 
 function playSoundFor(action) {
